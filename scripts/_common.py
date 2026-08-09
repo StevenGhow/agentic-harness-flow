@@ -6,12 +6,35 @@ from pathlib import Path
 
 
 def read_event():
-    """從 stdin 讀取 hook 事件 JSON。失敗時回傳空 dict，讓 hook 安全地無作用。"""
+    """從 stdin 讀取 hook 事件 JSON。失敗時回傳空 dict，讓 hook 安全地無作用。
+
+    刻意 fail-open：解析異常不該讓整個 session 卡死。絕對規則請改用
+    read_event_strict()。
+    """
     try:
         raw = sys.stdin.read()
         return json.loads(raw) if raw.strip() else {}
     except Exception:
         return {}
+
+
+def read_event_strict(rule: str) -> dict:
+    """fail-closed 版本，給不容許無聲放行的規則使用。
+
+    read_event() 的 fail-open 對「DDL 要確認」這類建議性檢查是對的取捨，
+    但對絕對禁令（例如 PROD_）就是漏洞：一個畸形事件等於一次無聲放行，
+    而且不會留下任何痕跡。這裡寧可擋錯也不放過，並把原因講清楚讓人能排除。
+    """
+    try:
+        raw = sys.stdin.read()
+    except Exception as exc:
+        deny(f"{rule}：無法讀取 hook 事件（{exc}）。此規則為 fail-closed，故拒絕。")
+    if not raw.strip():
+        deny(f"{rule}：hook 事件為空。此規則為 fail-closed，故拒絕。")
+    try:
+        return json.loads(raw)
+    except Exception as exc:
+        deny(f"{rule}：hook 事件非合法 JSON（{exc}）。此規則為 fail-closed，故拒絕。")
 
 
 def project_dir(event):

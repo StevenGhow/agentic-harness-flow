@@ -53,6 +53,28 @@
 
 → 產生 **`dod`**：Definition of Done 清單。
 
+### Q8 — 怎麼確認「現在連的是測試環境」？
+**只有這個專案答得出來，因為連線封裝在專案自己的套件裡。**
+
+→ 產生 **`preflight`**：一條在目標 process 內部執行的指令，回報真實連線狀態。
+
+引擎規定契約，你填實作：
+
+```
+<preflight_cmd>  →  stdout JSON
+{"host": "...", "database": "...", "agent_env": "test|prod|absent", "unprefixed_db_vars": ["..."]}
+```
+
+| 欄位 | 意義 |
+|---|---|
+| `host` / `database` | **實際**連上的目標，不是設定檔上寫的 |
+| `agent_env` | 庫內標記表 `_agent_env` 的 `env` 值；查不到填 `absent` |
+| `unprefixed_db_vars` | 環境中未帶 `DEV_`/`PROD_` 前綴的 DB 連線變數名（舊名殘留偵測） |
+
+推導方式：找出專案怎麼建立連線（內部套件？`clickhouse-connect`？`pymysql`？），寫一支最小 script 呼叫同一條路徑，把它實際連到的位置印出來。**不要重新實作連線邏輯**——那會驗到一條 agent 實際上不走的路，等於沒驗。
+
+同時要確認專案已具備**映射層**：讀 `DEV_*` 前綴的環境變數，明確傳進既有連線套件。若尚未存在，`init-profile` 產出骨架，**由人填寫並列入凍結清單**——裡面那個合法的 `PROD_` 字串是 agent 永遠不得寫入的東西。
+
 ---
 
 ## Profile 檔案結構
@@ -84,6 +106,10 @@ fixtures_path: tests/fixtures/
 perf_thresholds:
   clickhouse_scan_amplification_max: 100
   mysql_explain_type_forbidden: [ALL]
+
+## preflight
+cmd: "uv run python -m mypkg._env --report"
+env_mapping_path: src/mypkg/_env.py      # 凍結。含唯一合法的 PROD_ 字串
 
 ## tripwires
 - pattern: "CREATE TABLE|ALTER TABLE|DROP|TRUNCATE"

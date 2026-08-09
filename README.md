@@ -64,11 +64,45 @@ git clone <your-repo> agentloop && cd agentloop
 | Hook | 作用 |
 |---|---|
 | `SessionStart` | 注入必讀清單與精簡狀態（上限 10,000 字元，故只給指標不給全文） |
-| `PreToolUse(Bash)` | Prod 寫入永久拒絕；DDL 需人工確認；`SELECT *` 無 `LIMIT` 需確認 |
+| `PreToolUse(Bash + Edit)` | 環境變數守衛：`PROD_` 永久拒絕，缺 `DEV_` 需確認（見下節） |
+| `PreToolUse(Bash)` | DDL 需人工確認；`SELECT *` 無 `LIMIT` 需確認 |
 | `PreToolUse(Edit)` | 凍結的 spec 不可改；新增 skip/xfail、移除 assertion 需確認 |
 | `PostToolUse(Edit)` | 自動重繪 `plan.html` |
 | `Stop` | 交棒檢查：`state.json` 與 `decisions.md` 未更新即擋下要求補寫 |
 | `SubagentStop` | 比對實際改動檔案與 `plan.json` 宣告的 `owns` |
+
+## 資料庫安全模型
+
+**第一層防線是憑證範圍，不是這個 plugin。** 開發環境的 `.env` 不提供正式環境的寫入帳密——這條組織層的約定才是真正擋在 prod 前面的東西。plugin 提供的是第二層，用來擋誤操作，不是用來擋沒有它就會發生的災難。這點務必理解，高估的保護比沒有保護更危險。
+
+### 環境變數命名慣例（引擎寫死）
+
+連線參數一律以 `DEV_` 或 `PROD_` 為前綴：
+
+```
+DEV_MYSQL_USERNAME       PROD_MYSQL_USERNAME
+DEV_CLICKHOUSE_HOST      PROD_CLICKHOUSE_HOST
+```
+
+專案自己寫一層**映射層**，讀 `DEV_*` 再明確傳進既有的連線套件。引擎因此不需要知道任何專案的變數名，可攜性不受影響；公司既有的 CI 變數與內部套件都不必改。
+
+**這個慣例的用途不是整齊。** 「我連到哪一台」原本是執行期才存在的性質，命令字串裡沒有這個資訊，所以 Bash 層的正則永遠猜不到——`uv run python etl/load.py` 看起來人畜無害。前綴把它換成**詞彙層可見**的性質：diff 裡有沒有出現 `PROD_`。而詞彙層的東西 grep 得到、hook 攔得到、reviewer 只拿 diff 也看得到。執行點因此從 `PreToolUse(Bash)`（看不見 Python）上移到 `PreToolUse(Edit|Write)`（agent 寫的每一行都必經）。
+
+### 三級規則
+
+| 情況 | 判定 | 理由 |
+|---|---|---|
+| 輸出含 `PROD_` 或 `--prod` | **deny**，無例外 | 罕見且必然刻意。絕對規則不會腐爛；「某些檔案可以」的規則半年後一定長出第二、第三個例外 |
+| 碰 DB 但未帶 `DEV_` | **ask** | 舊專案與臨時 debug 的常態。擋死等於裝上第一天就不能用，而摩擦力會讓人乾脆關掉整套護欄 |
+| 帶 `DEV_` | allow | |
+
+映射層裡那個合法的 `PROD_` 字串**由人寫一次**，寫完列入凍結清單。agent 永遠不寫 `PROD_`，沒有例外路徑。
+
+### 涵蓋範圍的誠實聲明
+
+- **`guard_sql.py` 不是 prod 屏障。** 它擋 CLI 誤操作（DDL、無 LIMIT 的全表掃描），對 Python client 路徑結構上就看不見。真正的屏障是憑證範圍與上面的詞彙層規則
+- **client config 檔繞過一切。** `~/.my.cnf`、`~/.clickhouse-client/config.xml` 可直接提供 host 與密碼，既不經環境變數也不含 `PROD_`。兩層都看不到，只有 preflight 能事後抓到
+- **舊名變數是已知缺口。** `.env` 若仍留著 `CLICKHOUSE_HOST` 這類未帶前綴的名字，agent 用它完全合法。目前判定為 `ask` 而非 deny，就是為了讓舊專案裝得起來
 
 ## Subagents
 
@@ -120,6 +154,7 @@ Gate 1 會驗證這三條。**共用介面必須在 fan-out 前定案並凍結**
 
 ## 已知限制
 
+- **merged 之後的 CI 執行不在守備範圍。** agent 寫的 ETL code 被合併後會在 CI 裡用具備 prod 寫入帳密的環境執行。憑證範圍保護的是 agent *當下*那個 process，不是 agent *產出的程式碼*；hook 也不在 CI 裡。這段由 PR review 與 CI 權限負責，AgentLoop 不宣稱涵蓋
 - `patrol` 模式需要外部排程（launchd / cron）呼叫 `claude -p`，plugin 本身不含排程器
 - 平行 worker 若共用同一個測試資料庫會互相污染，破壞效能結構指標的量測。需為每個 worker 準備獨立 database 或表命名空間
 - 每個 worktree 需要自己安裝依賴（`uv sync`）；gitignore 但每個 worktree 都需要的檔案請列進 repo 根目錄的 `.worktreeinclude`

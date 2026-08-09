@@ -143,10 +143,50 @@ Gate 1 會機器驗證這三條，違反即擋下要求重新規劃。
 ### 正確性驗證
 一律使用本地小檔案 fixture（parquet / CSV），不使用 testcontainers。
 
-### 寫入
-- 連線資訊**只能**來自環境變數，禁止寫死在任何檔案
-- **寫入前必須先執行守衛斷言**：查詢目標 database 名稱是否符合 `test_db_marker_pattern`，或庫內是否存在標記表 `_agent_env` 且 `env='test'`。查不到就拒絕寫入並停下詢問
+### 環境變數命名慣例（引擎寫死，不可由 profile 覆寫）
+
+連線參數一律以 `DEV_` 或 `PROD_` 為前綴：`DEV_MYSQL_USERNAME`、`PROD_CLICKHOUSE_HOST`。
+
+專案提供**映射層**：讀 `DEV_*`，再明確傳進既有的連線套件。引擎不需要知道任何專案的變數名，公司既有的 CI 變數與內部套件都不必改動。
+
+**為什麼是這條軸**：「連到哪一台」是執行期性質，命令字串裡沒有這個資訊，所以 Bash 層的正則結構上就看不穿 `uv run python etl/load.py`。前綴把它換成詞彙層可見的性質——diff 裡有沒有 `PROD_`。詞彙層 grep 得到、hook 攔得到，執行點也因此從 `PreToolUse(Bash)` 上移到 `PreToolUse(Edit|Write)`，agent 寫的每一行都必經。
+
+| 情況 | 判定 | 理由 |
+|---|---|---|
+| 輸出含 `PROD_` 或 prod flag | **deny**，無例外 | 罕見且必然刻意。絕對規則不會腐爛 |
+| 碰 DB 但未帶 `DEV_` | **ask** | 舊專案與 debug 的常態，擋死等於不能用 |
+| 帶 `DEV_` | allow | |
+
+配套約束：
+
+- 環境變數名**必須是字面字串**。禁止 `os.environ[prefix + "MYSQL_USERNAME"]` 或 f-string 組名——動態拼接會讓詞彙層檢查失效
+- 映射層裡那個合法的 `PROD_` 由**人寫一次**，寫完列入凍結清單。agent 永不寫 `PROD_`，無例外路徑
+- 連線資訊只能來自環境變數，禁止寫死在任何檔案
 - Prod 寫入永久禁止，無解鎖選項
+
+### 寫入前的 preflight（由 profile 定義實作）
+
+引擎只規定契約，實作由每個專案自己填（見 `profile-spec.md` Q8）：
+
+```
+<preflight_cmd>  →  stdout JSON
+{"host": "...", "database": "...", "agent_env": "test|prod|absent", "unprefixed_db_vars": ["..."]}
+```
+
+- 在**目標 process 內部**執行，所以能穿透 Python 封裝——這是唯一看得到真實連線的位置
+- 結果寫入 `.agent/runs/<id>/preflight.json`
+- `agent_env != "test"` → 拒絕寫入並停下詢問
+- `unprefixed_db_vars` 非空 → `ask`（舊名變數仍可用，但要你知道）
+
+此前的版本把這段寫成「agent 必須自己去查 `_agent_env` 標記表」，那是 prompt 叮嚀，正是 §0.3 宣告絕不依賴的東西。現在它是機制。
+
+### 安全模型的分層（務必理解）
+
+**第一層是憑證範圍**：開發環境的 `.env` 不提供 prod 寫入帳密。這條組織層約定才是真正擋在 prod 前面的東西。
+
+**第二層才是本引擎**：詞彙層規則 + preflight + `guard_sql.py`。用來擋誤操作，不是擋沒有它就會發生的災難。
+
+`guard_sql.py` 只擋 CLI 誤操作，對 Python client 路徑結構上看不見。已知繞過路徑：client config 檔（`~/.my.cnf`、`~/.clickhouse-client/config.xml`）可直接提供 host 與密碼，既不經環境變數也不含 `PROD_`，只有 preflight 抓得到。merged 之後在 CI 的執行不在守備範圍。
 
 ### 寫入後強制效能檢測
 **結構性指標擋門，絕對時間只做記錄。** 小資料上的絕對時間無法外推到 prod，會給出虛假的安全感。

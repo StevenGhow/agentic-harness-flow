@@ -3,7 +3,7 @@
   "name": "agentloop",
   "displayName": "AgentLoop",
   "description": "驗收標準驅動的長時開發迴圈：AC 定稿 → 計畫 → 實作 → 獨立審查 → 修正 → 追蹤系統同步 → 結案摘要",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "keywords": ["harness", "long-running", "loop", "code-review", "data-engineering"],
   "userConfig": {
@@ -21,10 +21,10 @@
     },
     "test_db_marker_pattern": {
       "type": "string",
-      "title": "測試庫名稱白名單 regex",
-      "description": "只有 database 名稱符合此 pattern 才允許寫入操作。",
+      "title": "測試庫名稱白名單 regex（輔助用）",
+      "description": "僅用於 SQL 直接寫在命令列的情形，擋 CLI 誤操作。這不是 prod 屏障——真正的防線是憑證範圍與 DEV_/PROD_ 環境變數慣例，Python client 路徑不經過這個檢查。",
       "default": "^(test|dev|stg)_",
-      "required": true
+      "required": false
     },
     "max_fix_iterations": {
       "type": "number",
