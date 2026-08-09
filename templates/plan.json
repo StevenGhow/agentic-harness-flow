@@ -1,0 +1,48 @@
+{
+  "title": "在 ticks 套件新增跨市場報價查詢函式",
+  "work_items": [
+    {
+      "id": "W0",
+      "title": "定案共用回傳型別契約",
+      "owns": ["src/mypkg/types.py"],
+      "depends_on": [],
+      "db_write": false,
+      "parallel_group": null,
+      "status": "todo",
+      "done_when": [
+        "types.py 通過 mypy",
+        "契約寫入 .agent/specs/interfaces.md 並凍結"
+      ]
+    },
+    {
+      "id": "W1",
+      "title": "TWSE 來源查詢實作",
+      "owns": ["src/mypkg/sources/twse.py", "tests/test_twse.py"],
+      "depends_on": ["W0"],
+      "db_write": false,
+      "parallel_group": "A",
+      "status": "todo",
+      "done_when": ["pytest tests/test_twse.py 全綠", "掃描放大率 < 100"]
+    },
+    {
+      "id": "W2",
+      "title": "TPEX 來源查詢實作",
+      "owns": ["src/mypkg/sources/tpex.py", "tests/test_tpex.py"],
+      "depends_on": ["W0"],
+      "db_write": false,
+      "parallel_group": "A",
+      "status": "todo",
+      "done_when": ["pytest tests/test_tpex.py 全綠", "掃描放大率 < 100"]
+    },
+    {
+      "id": "W3",
+      "title": "彙整層與公開函式",
+      "owns": ["src/mypkg/quotes.py", "tests/test_quotes.py", "CHANGELOG.md"],
+      "depends_on": ["W1", "W2"],
+      "db_write": false,
+      "parallel_group": null,
+      "status": "todo",
+      "done_when": ["doctest 可執行", "CHANGELOG 有條目", "呼叫點 grep 無破壞"]
+    }
+  ]
+}

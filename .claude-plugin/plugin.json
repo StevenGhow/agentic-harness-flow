@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "agentloop",
+  "displayName": "AgentLoop",
+  "description": "驗收標準驅動的長時開發迴圈：AC 定稿 → 計畫 → 實作 → 獨立審查 → 修正 → 追蹤系統同步 → 結案摘要",
+  "version": "0.1.0",
+  "license": "MIT",
+  "keywords": ["harness", "long-running", "loop", "code-review", "data-engineering"],
+  "userConfig": {
+    "tracker_default_epic": {
+      "type": "string",
+      "title": "預設 Epic Key",
+      "description": "開票時的預設 epic。留空則每次由 agent 提議候選讓你選。",
+      "required": false
+    },
+    "notify_cmd": {
+      "type": "string",
+      "title": "通知指令（選用）",
+      "description": "阻塞或結案時呼叫的外部指令。留空則只寫檔案不通知。呼叫契約見 README。",
+      "required": false
+    },
+    "test_db_marker_pattern": {
+      "type": "string",
+      "title": "測試庫名稱白名單 regex",
+      "description": "只有 database 名稱符合此 pattern 才允許寫入操作。",
+      "default": "^(test|dev|stg)_",
+      "required": true
+    },
+    "max_fix_iterations": {
+      "type": "number",
+      "title": "review→fix 最大迭代次數",
+      "description": "超過此次數仍未通過就停止並升級給人處理。",
+      "default": 3,
+      "min": 1,
+      "max": 10
+    }
+  }
+}

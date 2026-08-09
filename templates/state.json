@@ -1,0 +1,13 @@
+{
+  "run_id": "2026-08-04-example",
+  "mode": "build",
+  "phase": "1",
+  "status": "running",
+  "spec_frozen": false,
+  "fix_iteration": 0,
+  "blocked_on": "",
+  "parallel_enabled": false,
+  "tickets": [],
+  "started_at": "",
+  "updated_at": ""
+}
